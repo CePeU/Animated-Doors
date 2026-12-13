@@ -28,6 +28,8 @@ func show_door(a, b, hinge, swing, enabled, settings = {}, offset_scale = 1.0):
 	show_many([{"a": a, "b": b, "hinge": hinge, "swing": swing, "preview": enabled, "settings": settings.duplicate(true), "offset_scale": offset_scale}])
 
 func show_many(entries):
+	if entries.empty() and items.empty() and not visible:
+		return
 	items = entries
 	visible = not items.empty()
 	update()

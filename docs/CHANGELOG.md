@@ -12,6 +12,42 @@ history. Entries describe the behavior of their release; later changes supersede
 older options and data formats. Separate Foundry integration work is identified
 explicitly and is not automatically installed with this mod.
 
+## [1.0.6] / 2026-12-13
+
+### Changed
+
+- The Animated Doors panel has a larger play icon. Horizontal lines group the movement guide toggle, play button, and duration setting.
+
+## [1.0.5] / 2026-12-13
+
+### Added
+
+- Animated Doors reports the latest published GitHub release in `_Lib`'s Mod Versions window.
+
+### Changed
+
+- The asset browser updates affected entries as the map changes. Full lists refresh on demand, including after native history changes whose affected assets cannot be identified.
+
+### Fixed
+
+- The shared Unofficial Patch right-click menu shows door commands for the current selection even when the pointer is away from the selection.
+
+## [1.0.4] / 2026-12-13
+
+### Fixed
+
+- Panning large maps no longer triggers full-map scans for selection, clipboard snapshots, or the door overview. The asset browser updates while its panel is visible and defers periodic scans for broad filters during camera movement.
+
+## [1.0.3] / 2026-11-15
+
+### Added
+
+- Play animation under the Animated Doors right-click submenu, with configurable order and support for the standalone fallback menu.
+
+### Changed
+
+- The panel play control uses an icon with a localized tooltip.
+
 ## [1.0.2] / 2026-11-15
 
 ### Fixed

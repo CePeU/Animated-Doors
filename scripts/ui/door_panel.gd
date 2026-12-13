@@ -1,6 +1,7 @@
 extends VBoxContainer
 
 const L = preload("localization.gd")
+const PLAY_ICON_SIZE = 24
 
 signal edit_requested(field, value)
 signal default_requested(field, value)
@@ -84,14 +85,17 @@ func _init():
 	for field in ["door_type", "animation_type", "door_state", "double_door", "swing_degrees", "hinge_offset_a", "hinge_offset_b"]:
 		extra_controls[field] = extra_control(field, false)
 	crop_reset = button("Reset crop template", "_reset_crop")
+	add_child(HSeparator.new())
 	preview_toggle = CheckBox.new()
 	preview_toggle.text = "Preview swing"
 	preview_toggle.pressed = true
+	preview_toggle.size_flags_horizontal = SIZE_EXPAND_FILL
 	var preview_row = HBoxContainer.new()
 	add_child(preview_row)
 	preview_row.add_child(preview_toggle)
 	preview_play = Button.new()
-	preview_play.text = "Play animation"
+	preview_play.hint_tooltip = "Play animation"
+	preview_play.rect_min_size = Vector2(36, 36)
 	preview_row.add_child(preview_play)
 	preview_play.connect("pressed",self,"_play_artwork")
 	var duration_row = HBoxContainer.new()
@@ -109,6 +113,7 @@ func _init():
 	duration_row.add_child(preview_duration)
 	preview_duration.connect("value_changed",self,"_preview_duration")
 	preview_toggle.connect("toggled", self, "_preview")
+	add_child(HSeparator.new())
 	show_all_toggle = CheckBox.new()
 	show_all_toggle.text = "Show all animated doors"
 	add_child(show_all_toggle)
@@ -228,7 +233,6 @@ func selected_ids():
 	return ids
 
 func populate(rows, available_layers, layer_id, defaults):
-	var selected = selected_ids()
 	syncing = true
 	var next_layers = JSON.print([available_layers, layer_id])
 	if next_layers != layers_signature:
@@ -246,16 +250,14 @@ func populate(rows, available_layers, layer_id, defaults):
 			layers.add_item(L.text("Missing layer: %s") % str(layer_id))
 			layers.set_item_metadata(layers.get_item_count() - 1, layer_id)
 			layers.select(layers.get_item_count() - 1)
-	var next_rows = JSON.print(rows)
-	if next_rows != rows_signature:
+	var next_rows = JSON.print(rows) if rows != null else rows_signature
+	if rows != null and next_rows != rows_signature:
+		var selected = selected_ids()
 		rows_signature = next_rows
 		var scroll = door_list.get_v_scroll().value
 		door_list.clear()
 		for row in rows:
-			door_list.add_item(row.label)
-			var index = door_list.get_item_count() - 1
-			door_list.set_item_metadata(index, row.id)
-			door_list.set_item_custom_fg_color(index, Color(1.0, 0.85, 0.25) if row.get("declared", false) else Color(0.45, 0.75, 1.0))
+			var index = _append_row(row)
 			if row.id in selected:
 				door_list.select(index, false)
 		door_list.get_v_scroll().value = scroll
@@ -266,6 +268,40 @@ func populate(rows, available_layers, layer_id, defaults):
 		show_extra(default_controls[field], field, defaults.get(field, Component.defaults()[field]), false, true)
 	syncing = false
 	L.apply_tree(self)
+
+func _append_row(row):
+	door_list.add_item(row.label)
+	var index = door_list.get_item_count() - 1
+	door_list.set_item_metadata(index, row.id)
+	_set_row_color(index, row.get("declared", false))
+	return index
+
+func _set_row_color(index, declared):
+	door_list.set_item_custom_fg_color(index, Color(1.0, 0.85, 0.25) if declared else Color(0.45, 0.75, 1.0))
+
+func update_asset_row(id, row):
+	var count = door_list.get_item_count()
+	var low = 0
+	var high = count
+	while low < high:
+		var middle = (low + high) / 2
+		if int(door_list.get_item_metadata(middle)) < int(id):
+			low = middle + 1
+		else:
+			high = middle
+	if low < count and door_list.get_item_metadata(low) == id:
+		if row == null:
+			door_list.remove_item(low)
+		elif door_list.get_item_text(low) != row.label:
+			door_list.set_item_text(low, row.label)
+			_set_row_color(low, row.declared)
+		else:
+			return
+	elif row != null:
+		door_list.move_item(_append_row(row), low)
+	else:
+		return
+	rows_signature = ""
 
 func show_settings(values):
 	var next_settings = JSON.print([values, editing_active])
@@ -399,6 +435,18 @@ func _reset_crop():
 
 func _diagnostics():
 	emit_signal("diagnostics_requested")
+
+func set_play_icon(path):
+	var image = Image.new()
+	if image.load(path) == OK:
+		var icon_size = Vector2(image.get_width(), image.get_height())
+		icon_size *= PLAY_ICON_SIZE / max(icon_size.x, icon_size.y)
+		image.resize(max(1, int(round(icon_size.x))), max(1, int(round(icon_size.y))), Image.INTERPOLATE_LANCZOS)
+		var texture = ImageTexture.new()
+		texture.create_from_image(image, Texture.FLAG_FILTER)
+		preview_play.icon = texture
+	else:
+		preview_play.text = "Play animation"
 
 func _play_artwork():
 	emit_signal("artwork_preview_requested")

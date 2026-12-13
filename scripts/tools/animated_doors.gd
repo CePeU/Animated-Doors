@@ -14,6 +14,12 @@ func start():
 				controller = old
 				return
 			old.shutdown()
+	if Global.has("API") and Global.API.has("UpdateChecker"):
+		var checker = Global.API.UpdateChecker
+		checker.register(checker.builder()\
+			.fetcher(checker.github_fetcher("CePeU", "Animated-Doors"))\
+			.downloader(checker.github_downloader("CePeU", "Animated-Doors"))\
+			.build())
 	standalone = load(Global.Root.plus_file("scripts/core/standalone_api.gd")).new(Global)
 	var script = load(Global.Root.plus_file("scripts/core/controller.gd"))
 	if script == null:

@@ -8,13 +8,17 @@ title: Animated Doors
 
 Animated Doors lets you mark Dungeondraft objects and freestanding portals as animated doors, configure their movement, preview them, and export their artwork and settings in a Universal VTT (`.dd2vtt`) file.
 
-This guide covers version **1.0.2**. Control names below use the English interface; the mod also supports German. `_Lib` and Unofficial Patch are optional. Without them, Animated Doors provides its own settings and right-click menu.
+This guide covers version **1.0.6**. Control names below use the English interface; the mod also supports German. `_Lib` and Unofficial Patch are optional. Without them, Animated Doors provides its own settings and right-click menu.
 
 To install, extract the `AnimatedDoors` folder into your Dungeondraft mods directory, enable the mod, and reopen your map. The resulting path should be `mods/AnimatedDoors/mod.ddmod`. Save your map normally to retain door assignments and map-specific settings.
 
 Saving, including automatic backups, stops any running artwork preview and
 restores the original door artwork. Pending door and map settings are written
 before the save. No additional setting is required.
+
+With `_Lib`, open **Mod Versions** to see your installed Animated Doors
+version and the latest public GitHub release. When a newer release is
+available, the download button opens its release page in your browser.
 
 **Foundry compatibility:** the separate Foundry v13 importer update (1.1.1) supports current schema-10 exports and the level workflow in section 4. Multi-level imports require the Levels and Wall Height modules. This is a local integration build with automated tests; live canvas acceptance is still pending. Older installed importers do not gain this support automatically.
 
@@ -112,7 +116,7 @@ You can store preferred starting choices under **Global settings > Export defaul
 3. Select the asset with Dungeondraft's **Select tool**.
 4. Right-click near the selection and choose **Declare Animated Door**. Alternatively, use **Declared animated door** in the Animated Doors panel.
 5. Choose the hinge, movement direction, axis, animation type and other properties below.
-6. Use the guides or **Play animation** to check the result, then save the map.
+6. Use the guides or the **Play animation** icon button to check the result, then save the map.
 
 Keep fixed frames or surrounding trim as separate assets. Transparent padding in an image affects its image-edge hinge positions; use offsets to crop unwanted padding when needed.
 
@@ -157,9 +161,9 @@ With editing enabled, select one or more eligible assets and right-click near th
 | **Remove Animated Door assignment** | Remove their assignments. |
 | **Toggle Hinge** | Swap A and B on each selected declared door. |
 | **Toggle Swing** | Swap left and right on each selected declared door. |
-| **Animated Doors** | Access explicit hinge, direction and axis choices, animation type, door type, door state, double-door mode, extension and the movement-guide toggle. |
+| **Animated Doors** | Access explicit hinge, direction and axis choices, animation type, door type, door state, double-door mode, extension, the movement-guide toggle and **Play animation**. |
 
-The submenu includes **Swing Type**, **Door Type** and **Door State** groups. The fallback arranges some groups directly in its menu. Hinge, direction and axis commands require the selected eligible assets to be declared first. Crop offsets are edited in the panel.
+The submenu includes **Swing Type**, **Door Type** and **Door State** groups and **Play animation**. The fallback arranges some groups directly in its menu and places **Play animation** under **Animated Doors**. Playback requires declared selected doors and uses that selection, even when a different selection is highlighted in the panel. Hinge, direction and axis commands require the selected eligible assets to be declared first. Crop offsets are edited in the panel.
 
 An **(a)** marker identifies an active menu choice. Mixed selections may show no active marker. Multi-selection lets you edit several doors together; normal undo/redo is supported.
 
@@ -181,12 +185,22 @@ The panel can show **Declared doors**, **All objects and portals**, or **Undecla
 
 Right-click list gestures affect only the clicked row, even when several rows are selected. Use **Apply defaults to selected doors** to deliberately replace selected declared doors' settings with the current defaults in one undo step.
 
+The asset browser reads the current level when you open the panel or switch
+the level or list filter. While the panel is open, it updates individual
+entries when assets are added, removed or assigned as animated doors.
+Updates for **All objects and portals** and **Undeclared objects and portals**
+wait for the map view to stop moving.
+If another mod changes an unselected asset without recording it in Dungeondraft's
+history, reopen the panel to refresh that entry.
+
 ### Guides, overview and artwork preview
+
+Horizontal lines separate the preview controls from the door settings and asset browser. The play button sits at the right end of the **Preview swing** row, above **Preview duration (ms)**.
 
 | Control or shortcut | Purpose |
 | --- | --- |
 | **Preview swing** | Show or hide movement guides for the selection. This does not itself animate the artwork. |
-| **Play animation** or **Ctrl+Shift+D** | Play selected visible declared doors once, opening and returning without changing their saved state. Locked doors can also be previewed. |
+| **Play animation** icon button, **Animated Doors > Play animation**, or **Ctrl+Shift+D** | Play selected visible declared doors once, opening and returning without changing their saved state. Locked doors can also be previewed. |
 | **Preview duration (ms)** | Set the artwork preview's base duration, saved with the map. The initial value is 750 ms. Ascend/descend scale their duration with the extension value. This is not an exported VTT animation-duration setting. |
 | **Show all animated doors** or **Shift+D** | Show outlines and guides for declared visible doors on the current level, independently of the list filters and editing mode. |
 
@@ -254,7 +268,7 @@ Enter a color as `#RRGGBB` or `#AARRGGBB`, or use **Choose color...** and **Appl
 
 ### Menu order
 
-The **Menu order** group controls individual commands and submenu groups. Lower numbers appear earlier within the same menu; **0 hides an entry**. Hiding a submenu also hides its children. Negative values are allowed. These settings change ordering within the command's existing menu group; they do not move it to a different submenu.
+The **Menu order** group controls individual commands and submenu groups. Lower numbers appear earlier within the same menu; **0 hides an entry**. Hiding a submenu also hides its children. Negative values are allowed. Playback defaults to order **2240** under **Animated Doors**. These settings change ordering within the command's existing menu group; they do not move it to a different submenu.
 
 ### Diagnostics
 

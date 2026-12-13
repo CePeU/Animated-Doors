@@ -81,20 +81,51 @@ func list_portals():
 		return []
 	var output = []
 	for node in parent.get_children():
-		if node.has_method("Export") and node.has_meta("node_id") and property(node, "IsFreestanding", false):
+		if _is_free_portal(node):
 			output.append(node)
-	output.sort_custom(self, "_sort_nodes")
-	return output
+	return _sort_assets(output)
 
 func list_assets():
 	var output = list_portals()
 	var parent = property(current_level(), "Objects")
 	if is_instance_valid(parent):
 		for node in parent.get_children():
-			if node.has_meta("node_id") and property(node, "Sprite") is Sprite:
+			if _is_object_asset(node):
 				output.append(node)
-	output.sort_custom(self, "_sort_nodes")
-	return output
+	return _sort_assets(output)
+
+func _sort_assets(nodes):
+	# Read each node ID once, outside the sort comparisons.
+	var by_id = {}
+	for node in nodes:
+		var id = int(node.get_meta("node_id"))
+		if by_id.has(id):
+			nodes.sort_custom(self, "_sort_nodes")
+			return nodes
+		by_id[id] = node
+	var ids = by_id.keys()
+	ids.sort()
+	var sorted = []
+	for id in ids:
+		sorted.append(by_id[id])
+	return sorted
+
+func _is_free_portal(node):
+	return node.has_method("Export") and node.has_meta("node_id") and property(node, "IsFreestanding", false)
+
+func _is_object_asset(node):
+	return node.has_meta("node_id") and property(node, "Sprite") is Sprite
+
+func is_current_asset(node):
+	if not is_instance_valid(node) or not node is Node:
+		return false
+	var parent = node.get_parent()
+	if parent == null:
+		return false
+	var level = current_level()
+	if parent == property(level, "Objects"):
+		return _is_object_asset(node)
+	return parent == property(level, "Portals") and _is_free_portal(node)
 
 func source_kind(node):
 	return "portal" if node.get_parent() == property(current_level(), "Portals") else "object"
@@ -176,9 +207,8 @@ func selected_assets():
 	var selected = property(tool, "Selectables", {})
 	var output = []
 	if selected is Dictionary:
-		var eligible = list_assets()
 		for node in selected:
-			if is_instance_valid(node) and node in eligible:
+			if is_current_asset(node):
 				output.append(str(int(node.get_meta("node_id"))))
 	return output
 
@@ -195,10 +225,9 @@ func raw_asset_ids(raw):
 	var ids = []
 	if raw == null:
 		return ids
-	var eligible = list_assets()
 	for entry in raw:
 		var node = property(entry, "Thing")
-		if is_instance_valid(node) and node in eligible:
+		if is_current_asset(node):
 			var id = str(int(node.get_meta("node_id")))
 			if not id in ids:
 				ids.append(id)
@@ -255,7 +284,7 @@ func artwork_outline(node):
 
 func select_asset(id):
 	var node = resolve_node(id)
-	if node == null or not node in list_assets():
+	if not is_current_asset(node):
 		return Geometry.failure("SELECTION", "This asset is no longer on the current level.")
 	if exporting() or property(master, "IsBusy", false):
 		return Geometry.failure("SELECTION", "Wait for the current operation to finish before selecting an asset.")
@@ -474,7 +503,7 @@ func begin_export(format_script, ppi, quality, render_path):
 	host.Exporter.Start(4, ppi, render_path)
 
 func diagnostic_report(door_accessor = null, map_settings = null):
-	var report = {"engine": Engine.get_version_info(), "mod_version": "1.0.2", "exporter_methods": [], "exporter_signals": [], "assets": [], "selected_ids": selected_assets()}
+	var report = {"engine": Engine.get_version_info(), "mod_version": preload("export_contract.gd").VERSION, "exporter_methods": [], "exporter_signals": [], "assets": [], "selected_ids": selected_assets()}
 	if map_settings != null:
 		report["map_settings"] = map_settings.serialize(null)
 	for entry in host.Exporter.get_method_list():

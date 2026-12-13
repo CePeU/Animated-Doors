@@ -37,11 +37,10 @@ func remember_selection():
 		return
 	var tool = adapter.host.Editor.Tools.get("SelectTool")
 	var raw = adapter.property(tool, "RawSelectables", [])
-	var eligible = adapter.list_assets()
 	var snapshot = {"objects": [], "portals": []}
 	for selected in raw:
 		var node = adapter.property(selected, "Thing")
-		if not is_instance_valid(node) or not node in eligible or not node.has_method("Save"):
+		if not adapter.is_current_asset(node) or not node.has_method("Save"):
 			continue
 		var kind = "portals" if adapter.source_kind(node) == "portal" else "objects"
 		var settings = controller.doors.get_component(node).serialize(node) if controller.doors.has_component(node) else null
@@ -155,7 +154,7 @@ func _finish_paste():
 	var nodes = []
 	for ref in pending_nodes:
 		var node = ref.get_ref()
-		if is_instance_valid(node) and node in adapter.list_assets():
+		if adapter.is_current_asset(node):
 			nodes.append(node)
 	pending_nodes.clear()
 	var controller = controller_ref.get_ref()
@@ -169,6 +168,7 @@ func _finish_paste():
 		var component = controller.doors.get_component(entry.node)
 		if not component.read_only:
 			component.data = entry.data.duplicate(true)
+			controller._queue_browser_asset(entry.node)
 	if not inherited.empty():
 		if controller.standalone != null:
 			controller.standalone.flush()

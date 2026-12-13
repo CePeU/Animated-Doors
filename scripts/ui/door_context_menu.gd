@@ -31,11 +31,11 @@ var patch_blocker
 const PROPERTY_LABELS = {3: "Hinge A (triangle)", 4: "Hinge B (circle)", 5: "Swing left", 6: "Swing right", 7: "Axis: image width", 8: "Axis: image height", 9: "Preview swing"}
 const FIELDS = {3: ["hinge_endpoint", "begin"], 4: ["hinge_endpoint", "end"], 5: ["swing_direction", "left"], 6: ["swing_direction", "right"], 7: ["axis", "width"], 8: ["axis", "height"], 20: ["animation_type", "swing"], 21: ["animation_type", "slide"], 22: ["animation_type", "swivel"], 23: ["animation_type", "ascend"], 24: ["animation_type", "descend"], 30: ["door_type", 2], 31: ["door_type", -1], 32: ["door_type", 1], 40: ["double_door", true], 50: ["door_state", "closed"], 51: ["door_state", "open"], 52: ["door_state", "locked"]}
 const TOP_IDS = [1, 2, 100, 10, 11]
-const LABELS = {1: "Declare Animated Door", 2: "Remove Animated Door assignment", 10: "Toggle Hinge", 11: "Toggle Swing", 20: "swing", 21: "slide", 22: "swivel", 23: "ascend", 24: "descend", 30: "Hidden door", 31: "Window", 32: "Door", 40: "Double door", 41: "Door extension...", 100: "Animated Doors", 101: "Swing Type", 102: "Door Type", 103: "Door State", 50: "Closed", 51: "Open", 52: "Locked"}
+const LABELS = {1: "Declare Animated Door", 2: "Remove Animated Door assignment", 10: "Toggle Hinge", 11: "Toggle Swing", 20: "swing", 21: "slide", 22: "swivel", 23: "ascend", 24: "descend", 30: "Hidden door", 31: "Window", 32: "Door", 40: "Double door", 41: "Door extension...", 42: "Play animation", 100: "Animated Doors", 101: "Swing Type", 102: "Door Type", 103: "Door State", 50: "Closed", 51: "Open", 52: "Locked"}
 
 static func settings_entries():
 	var result = [[1, "menu_declare_order", "Declare Animated Door", 4], [2, "menu_remove_order", "Remove Animated Door", 3], [100, "menu_submenu_order", "Animated Doors", 5], [10, "menu_toggle_hinge_order", "Toggle Hinge", 6], [11, "menu_toggle_swing_order", "Toggle Swing", 7]]
-	var children = [101, 102, 3, 4, 5, 6, 8, 7, 40, 41, 9, 20, 21, 22, 23, 24, 30, 31, 32, 103, 50, 51, 52]
+	var children = [101, 102, 3, 4, 5, 6, 8, 7, 40, 41, 9, 20, 21, 22, 23, 24, 30, 31, 32, 103, 50, 51, 52, 42]
 	for i in range(children.size()):
 		var id = children[i]
 		result.append([id, "menu_item_" + str(id) + "_order", PROPERTY_LABELS.get(id, LABELS.get(id, "")), 2000 + (i + 1) * 10])
@@ -136,6 +136,14 @@ class MenuBlock:
 			if item.get("_menu_id") == index:
 				return [item]
 		return []
+	func get_void_context_items():
+		# Newer patch versions route clicks away from the selection here.
+		# Keep the selected-door commands available across the canvas.
+		var menu = owner_ref.get_ref()
+		if menu == null:
+			return []
+		var tool = menu.adapter.host.Editor.Tools.get("SelectTool")
+		return get_context_items(menu.adapter.property(tool, "RawSelectables", []))
 	func on_context_action(action, raw):
 		var menu = owner_ref.get_ref()
 		if menu != null:
@@ -245,7 +253,7 @@ func _items(ids):
 		var state = command_state.get(id, {"disabled": false, "active": false})
 		var item = {"_menu_id": id, "label": L.text(PROPERTY_LABELS.get(id, LABELS.get(id, ""))) + (L.text(" (a)") if state.active else ""), "disabled": state.disabled, "action_id": str(id)}
 		if id in [100, 101, 102, 103]:
-			var children = {100: [101, 102, 103, 3, 4, 5, 6, 7, 8, 9, 40, 41], 101: [20, 21, 22, 23, 24], 102: [30, 31, 32], 103: [50, 51, 52]}[id]
+			var children = {100: [101, 102, 103, 3, 4, 5, 6, 7, 8, 9, 40, 41, 42], 101: [20, 21, 22, 23, 24], 102: [30, 31, 32], 103: [50, 51, 52]}[id]
 			item["submenu"] = _items(children)
 			if item.submenu.empty():
 				continue
@@ -362,6 +370,16 @@ func update_commands(ids):
 	if not menu_enabled or hosted():
 		return
 	_fill_fallback(self, _items([1, 2, 10, 11, 101, 102, 103, 3, 4, 5, 6, 7, 8, 9, 40, 41]))
+	# Keep existing fallback entries in place; expose playback under Animated Doors.
+	var playback = _items([100])
+	if not playback.empty():
+		var children = []
+		for item in playback[0].submenu:
+			if item._menu_id == 42:
+				children.append(item)
+		if not children.empty():
+			playback[0].submenu = children
+			_fill_fallback(self, playback)
 
 func _input(event):
 	if not menu_enabled or not event is InputEventMouseButton or event.button_index != BUTTON_RIGHT:
@@ -424,7 +442,7 @@ func _pressed(action):
 		original_ids.sort()
 		if compatibility_level.get_ref() != adapter.current_level() or current_ids != original_ids or adapter.exporting():
 			return
-	var ancestors_enabled = order_for(100) != 0 if hosted() and not action in [1, 2, 10, 11] else true
+	var ancestors_enabled = order_for(100) != 0 if (hosted() and not action in [1, 2, 10, 11]) or action == 42 else true
 	if action in [20, 21, 22, 23, 24]:
 		ancestors_enabled = ancestors_enabled and order_for(101) != 0
 	if action in [30, 31, 32]:

@@ -31,6 +31,7 @@ var adapter
 var map_accessor
 var map_component
 var doors
+var door_factory
 var levels
 var level_ui
 var panel
@@ -48,6 +49,13 @@ var busy_label
 var transaction = Transaction.new()
 var generation = 0
 var elapsed = 0.0
+var browser_canvas_transform = Transform2D()
+var browser_scope = []
+var browser_parents = []
+var browser_instance_ids = {}
+var browser_pending = {}
+var browser_bookmark
+var browser_options_signature = ""
 var preview = true
 var stopped = false
 var original_native_visible = true
@@ -139,7 +147,8 @@ func initialize(global_dictionary, entrypoint):
 	map_component = map_accessor.get_component(host.World)
 	# Load saved declarations but do not create a settings record for every
 	# decorative object. Unassigned assets acquire one only when edited.
-	doors = components.register("door", Factory.new("door", map_component), components.FLAG_PORTAL_FREE | components.FLAG_PROP, true)
+	door_factory = Factory.new("door", map_component)
+	doors = components.register("door", door_factory, components.FLAG_PORTAL_FREE | components.FLAG_PROP, true)
 	levels = components.register("level_elevation", Factory.new("level"), components.FLAG_LEVEL, true)
 	level_ui = preload("../ui/level_elevations.gd").new(self)
 	if map_component.read_only:
@@ -147,6 +156,7 @@ func initialize(global_dictionary, entrypoint):
 	var icon_path = host.Root.plus_file("icons/swingdoor.png") if host.has("Root") else "res://ui/icons/misc/layer.png"
 	tool_panel = host.Editor.Toolset.CreateModTool(entrypoint, "Settings", "AnimatedDoors", "Animated Doors", icon_path)
 	panel = Panel.new()
+	panel.set_play_icon(mod_root.plus_file("icons/execute.png"))
 	tool_panel.Align.add_child(panel)
 	panel.connect("edit_requested", self, "_edit")
 	panel.connect("default_requested", self, "_defaults")
@@ -208,6 +218,10 @@ func initialize(global_dictionary, entrypoint):
 	clipboard_bridge = ClipboardBridge.new()
 	host.Editor.add_child(clipboard_bridge)
 	clipboard_bridge.install(self)
+	var tree = host.Editor.get_tree()
+	tree.connect("node_added", self, "_browser_node_added")
+	tree.connect("node_removed", self, "_browser_node_removed")
+	panel.connect("visibility_changed", self, "_reset_browser")
 	if not host.Editor.owner.is_connected("tree_exiting", self, "shutdown"):
 		host.Editor.owner.connect("tree_exiting", self, "shutdown")
 	timer = Timer.new()
@@ -332,6 +346,7 @@ func _language_changed(_value):
 	panel.rows_signature = ""
 	context_menu.hide()
 	context_menu.update_commands(editing_ids)
+	_reset_browser()
 	_refresh()
 	_sync_export_button()
 	_localize_controls()
@@ -739,10 +754,17 @@ func _tick():
 	if transaction.state != "IDLE":
 		return
 	_sync_export_button()
+	var refresh_browser = true
+	if list_filter != 0 and tool_panel.is_visible_in_tree():
+		# Broad filters need every asset. Defer the periodic scan while the
+		# canvas is moving, but still update selection and door highlights.
+		var current_canvas_transform = all_overlay.get_canvas_transform()
+		refresh_browser = current_canvas_transform == browser_canvas_transform
+		browser_canvas_transform = current_canvas_transform
 	elapsed += 0.1
 	if elapsed >= 0.5:
 		elapsed = 0.0
-		_refresh()
+		_refresh(refresh_browser)
 
 func _complete():
 	if transaction.state == "IDLE" or stopped:
@@ -888,25 +910,12 @@ func _message(message):
 	if is_instance_valid(host.Editor) and host.Editor.has_method("Warn"):
 		host.Editor.Warn("Animated Doors", message)
 
-func _refresh():
+func _refresh(refresh_browser = true):
 	if not is_instance_valid(panel) or transaction.state != "IDLE":
 		return
-	if map_component != null:
-		panel.set_preview_duration(map_component.data.preview_animation_duration_ms)
-	var rows = []
-	for portal in adapter.list_assets():
-		var declared = is_declared(portal)
-		if (list_filter == 0 and not declared) or (list_filter == 2 and declared):
-			continue
-		if map_component.data.list_layer_id != 2147483647 and adapter.layer_id(portal) != int(map_component.data.list_layer_id):
-			continue
-		var texture = Adapter.property(portal, "Texture")
-		var label = texture.resource_path.get_file().get_basename() if texture != null else L.text("Missing texture")
-		rows.append({"id": str(int(portal.get_meta("node_id"))), "declared": declared, "label": L.text("%s | %s | layer %s | %s") % [portal.get_meta("node_id"), L.text("Door" if declared else "Unassigned"), adapter.layer_id(portal), label]})
-	var layers = host.API.LayerApi.get_layers(adapter.current_level()).duplicate()
-	layers[2147483647] = "All layers"
-	panel.populate(rows, layers, map_component.data.list_layer_id, map_component.data.defaults)
 	var native_ids = adapter.selected_assets()
+	if refresh_browser and tool_panel.is_visible_in_tree():
+		_refresh_browser(native_ids)
 	native_ids.sort()
 	var signature = JSON.print(native_ids)
 	if Adapter.property(host.Editor, "ActiveTool") == host.Editor.Tools.get("SelectTool") and (not selection_from_list or signature != native_selection_signature):
@@ -915,6 +924,107 @@ func _refresh():
 	else:
 		_selection(panel.selected_ids())
 	native_selection_signature = signature
+
+func _reset_browser():
+	browser_scope.clear()
+	browser_parents.clear()
+	browser_instance_ids.clear()
+	browser_pending.clear()
+	browser_bookmark = null
+	browser_options_signature = ""
+
+func _browser_node_added(node):
+	if node.get_parent() in browser_parents:
+		browser_pending[node.get_instance_id()] = weakref(node)
+
+func _browser_node_removed(node):
+	var instance = node.get_instance_id()
+	if browser_instance_ids.has(instance) or browser_pending.has(instance):
+		browser_pending[instance] = weakref(node)
+
+func _queue_browser_asset(node):
+	if is_instance_valid(node) and not browser_scope.empty():
+		browser_pending[node.get_instance_id()] = weakref(node)
+
+func _browser_history_bookmark():
+	return Adapter.property(Adapter.property(host.get("Editor"), "History"), "bookmark")
+
+func _sync_browser_bookmark():
+	if not stopped:
+		browser_bookmark = _browser_history_bookmark()
+
+func _refresh_browser(native_ids):
+	var layer_filter = int(map_component.data.list_layer_id)
+	var level = adapter.current_level()
+	var scope = [level, list_filter, layer_filter]
+	var bookmark = _browser_history_bookmark()
+	# Native history records do not report the affected assets. When the
+	# bookmark moves without a known change, reconcile the visible browser.
+	var native_history_changed = bookmark != browser_bookmark and browser_pending.empty()
+	var rows = null
+	if browser_scope != scope or native_history_changed:
+		browser_scope = scope
+		browser_parents = []
+		for parent in [Adapter.property(level, "Objects"), Adapter.property(level, "Portals")]:
+			if is_instance_valid(parent):
+				browser_parents.append(parent)
+		browser_pending.clear()
+		browser_instance_ids.clear()
+		rows = []
+		var assets = _declared_assets() if list_filter == 0 else adapter.list_assets()
+		for node in assets:
+			browser_instance_ids[node.get_instance_id()] = str(int(node.get_meta("node_id")))
+			var row = _browser_row(node, layer_filter)
+			if row != null:
+				rows.append(row)
+	else:
+		# A selected asset can change texture or drawing layer in place.
+		for id in native_ids + panel.selected_ids():
+			_queue_browser_asset(adapter.resolve_node(id))
+		var updated = {}
+		for instance in browser_pending:
+			var node = browser_pending[instance].get_ref()
+			var previous_id = browser_instance_ids.get(instance)
+			var current_id = str(int(node.get_meta("node_id"))) if adapter.is_current_asset(node) and node.is_inside_tree() else null
+			if previous_id != null and previous_id != current_id:
+				panel.update_asset_row(previous_id, null)
+				browser_instance_ids.erase(instance)
+			if current_id != null:
+				browser_instance_ids[instance] = current_id
+				updated[current_id] = node
+		for id in updated:
+			panel.update_asset_row(id, _browser_row(updated[id], layer_filter))
+		browser_pending.clear()
+	browser_bookmark = bookmark
+	var layers = host.API.LayerApi.get_layers(level).duplicate()
+	layers[2147483647] = "All layers"
+	var options_signature = JSON.print([layers, layer_filter, map_component.data.defaults, map_component.data.preview_animation_duration_ms])
+	if rows != null or browser_options_signature != options_signature:
+		browser_options_signature = options_signature
+		panel.set_preview_duration(map_component.data.preview_animation_duration_ms)
+		panel.populate(rows, layers, layer_filter, map_component.data.defaults)
+
+func _browser_row(node, layer_filter):
+	var declared = is_declared(node)
+	if (list_filter == 0 and not declared) or (list_filter == 2 and declared):
+		return null
+	var layer = adapter.layer_id(node)
+	if layer_filter != 2147483647 and layer != layer_filter:
+		return null
+	var texture = Adapter.property(node, "Texture")
+	var label = texture.resource_path.get_file().get_basename() if texture != null else L.text("Missing texture")
+	var id = node.get_meta("node_id")
+	return {"id": str(int(id)), "declared": declared, "label": L.text("%s | %s | layer %s | %s") % [id, L.text("Door" if declared else "Unassigned"), layer, label]}
+
+func _declared_assets():
+	var ids = door_factory.door_ids.keys()
+	ids.sort()
+	var assets = []
+	for id in ids:
+		var node = adapter.resolve_node(id)
+		if adapter.is_current_asset(node) and is_declared(node):
+			assets.append(node)
+	return assets
 
 func is_declared(node):
 	if not doors.has_component(node):
@@ -990,22 +1100,28 @@ func _highlight_entry(node, draw_door):
 func _refresh_highlights():
 	if not is_instance_valid(all_overlay) or not is_instance_valid(selection_overlay):
 		return
-	all_overlay.hide()
-	selection_overlay.hide()
 	if stopped or (is_instance_valid(artwork_preview) and artwork_preview.active) or transaction.state != "IDLE" or adapter.exporting() or (is_instance_valid(adapter.export_window) and adapter.export_window.visible):
+		all_overlay.hide()
+		selection_overlay.hide()
 		return
 	var all_items = []
+	if show_all_doors:
+		for node in _declared_assets():
+			if adapter.visible_artwork(node):
+				all_items.append(_highlight_entry(node, true))
+	all_overlay.show_many(all_items)
 	var selected_items = []
-	for node in adapter.list_assets():
-		if not adapter.visible_artwork(node):
-			continue
-		if show_all_doors and is_declared(node):
-			all_items.append(_highlight_entry(node, true))
-		if selection_from_list and tool_panel.is_visible_in_tree() and str(int(node.get_meta("node_id"))) in editing_ids:
+	if selection_from_list and tool_panel.is_visible_in_tree():
+		var selected_nodes = []
+		for id in editing_ids:
+			var node = adapter.resolve_node(id)
+			if adapter.is_current_asset(node) and adapter.visible_artwork(node):
+				selected_nodes.append(node)
+		selected_nodes.sort_custom(adapter, "_sort_nodes")
+		for node in selected_nodes:
 			var selected = _highlight_entry(node, false)
 			selected["selected"] = true
 			selected_items.append(selected)
-	all_overlay.show_many(all_items)
 	selection_overlay.show_many(selected_items)
 
 func _selection(ids):
@@ -1019,10 +1135,11 @@ func _selection(ids):
 			return
 	editing_ids = ids.duplicate()
 	var values = []
-	var eligible = adapter.list_assets()
+	var selected_nodes = []
 	for id in ids:
 		var node = adapter.resolve_node(id)
-		if node != null and node in eligible:
+		if adapter.is_current_asset(node):
+			selected_nodes.append(node)
 			var component = doors.get_component(node)
 			if not component.read_only:
 				values.append(component.data)
@@ -1032,9 +1149,8 @@ func _selection(ids):
 	var selection_tool_active = Adapter.property(host.Editor, "ActiveTool") == host.Editor.Tools.get("SelectTool")
 	if editing_active and (tool_panel.is_visible_in_tree() or selection_tool_active) and transaction.state == "IDLE" and not adapter.exporting() and not export_window_open:
 		var entries = []
-		for id in ids:
-			var node = adapter.resolve_node(id)
-			if node != null and node in eligible and is_declared(node) and adapter.visible_artwork(node):
+		for node in selected_nodes:
+			if is_declared(node) and adapter.visible_artwork(node):
 				entries.append(_highlight_entry(node, true))
 		overlay.show_many(entries)
 	_refresh_highlights()
@@ -1054,10 +1170,9 @@ func _edit_ids(fields, ids):
 		return
 	var changes = []
 	var templates = []
-	var eligible = adapter.list_assets()
 	for id in ids:
 		var node = adapter.resolve_node(id)
-		if node == null or not node in eligible:
+		if not adapter.is_current_asset(node):
 			continue
 		var component = doors.get_component(node)
 		if component.read_only:
@@ -1170,6 +1285,9 @@ func _apply_defaults():
 func _context_action(action, ids):
 	if not editing_active or stopped or transaction.state != "IDLE" or adapter.exporting():
 		return
+	if action == 42:
+		_play_artwork(ids)
+		return
 	var choices = {1: {"enabled": true}, 2: {"enabled": false}, 3: {"hinge_endpoint": "begin"}, 4: {"hinge_endpoint": "end"}, 5: {"swing_direction": "left"}, 6: {"swing_direction": "right"}, 7: {"axis": "width"}, 8: {"axis": "height"}}
 	if ContextMenu.FIELDS.has(action) and action != 40:
 		var setting = ContextMenu.FIELDS[action]
@@ -1192,7 +1310,7 @@ func _toggle_ids(ids, field):
 	var changes = []
 	for id in ids:
 		var node = adapter.resolve_node(id)
-		if node == null or not node in adapter.list_assets():
+		if not adapter.is_current_asset(node):
 			continue
 		var component = doors.get_component(node)
 		if component.read_only or not component.data.enabled:
@@ -1246,7 +1364,7 @@ func _toggle_asset(id, field):
 	if not editing_active or stopped or transaction.state != "IDLE" or adapter.exporting():
 		return
 	var node = adapter.resolve_node(id)
-	if node == null or not node in adapter.list_assets():
+	if not adapter.is_current_asset(node):
 		return
 	var component = doors.get_component(node)
 	if component.read_only:
@@ -1263,6 +1381,7 @@ func _record(changes):
 	var record = SettingsRecord.new(self, generation, changes)
 	record.redo()
 	host.API.HistoryApi.record(record)
+	_sync_browser_bookmark()
 
 func _level_metadata(level):
 	var component = levels.get_component(level)
@@ -1304,6 +1423,7 @@ func apply_history(changes, side, expected_generation):
 			if node == null:
 				continue
 			component = doors.get_component(node)
+			_queue_browser_asset(node)
 		elif change.kind == "level":
 			var level = change.level.get_ref()
 			if not is_instance_valid(level):
@@ -1316,6 +1436,7 @@ func apply_history(changes, side, expected_generation):
 	if level_ui != null:
 		level_ui.refresh()
 	_refresh()
+	call_deferred("_sync_browser_bookmark")
 
 func _diagnostics():
 	var file = File.new()
@@ -1345,6 +1466,13 @@ func shutdown():
 	if stopped:
 		return
 	stopped = true
+	if is_instance_valid(host.Editor) and host.Editor.is_inside_tree():
+		var tree = host.Editor.get_tree()
+		for signal_name in ["node_added", "node_removed"]:
+			var method = "_browser_" + signal_name
+			if tree.is_connected(signal_name, self, method):
+				tree.disconnect(signal_name, self, method)
+	_reset_browser()
 	if native_export_defaults != null:
 		if is_instance_valid(adapter.export_window) and adapter.export_window.is_connected("about_to_show", native_export_defaults, "apply"):
 			adapter.export_window.disconnect("about_to_show", native_export_defaults, "apply")
@@ -1416,14 +1544,15 @@ func _stop_artwork(_path = null, _is_backing_up = null):
 	if is_instance_valid(artwork_preview):
 		artwork_preview.cancel()
 
-func _play_artwork():
+func _play_artwork(context_ids = null):
 	if not editing_active or transaction.state != "IDLE" or adapter.exporting():
 		return
-	var selected = adapter.selected_assets()
-	if selection_from_list and is_instance_valid(tool_panel) and tool_panel.is_visible_in_tree():
-		selected = editing_ids.duplicate()
-	elif selected.empty():
-		selected = editing_ids.duplicate()
+	var selected = context_ids.duplicate() if context_ids is Array else adapter.selected_assets()
+	if not context_ids is Array:
+		if selection_from_list and is_instance_valid(tool_panel) and tool_panel.is_visible_in_tree():
+			selected = editing_ids.duplicate()
+		elif selected.empty():
+			selected = editing_ids.duplicate()
 	var played = artwork_preview.play(selected,map_component.data.preview_animation_duration_ms)
 	if played.ok:
 		_hide_overlays()
