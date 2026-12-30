@@ -4,11 +4,11 @@ title: Animated Doors
 
 # Animated Doors: User Guide
 
-[Changelog](CHANGELOG.md) · [Export](#1-export-functionality-and-options) · [Doors and menus](#2-working-with-animated-doors-and-the-right-click-menu) · [Settings](#3-animated-doors-settings) · [Levels](#4-level-export-and-foundry-v13-import)
+[Changelog](CHANGELOG.md) · [Export](#1-export-functionality-and-options) · [Wall segments](#wall-segment-optimization) · [Doors and menus](#2-working-with-animated-doors-and-the-right-click-menu) · [Settings](#3-animated-doors-settings) · [Levels](#4-level-export-and-foundry-v13-import)
 
 Animated Doors lets you mark Dungeondraft objects and freestanding portals as animated doors, configure their movement, preview them, and export their artwork and settings in a Universal VTT (`.dd2vtt`) file.
 
-This guide covers version **1.0.6**. Control names below use the English interface; the mod also supports German. `_Lib` and Unofficial Patch are optional. Without them, Animated Doors provides its own settings and right-click menu.
+This guide covers version **1.0.10**. Control names below use the English interface; the mod also supports German. `_Lib` and Unofficial Patch are optional. Without them, Animated Doors provides its own settings and right-click menu.
 
 To install, extract the `AnimatedDoors` folder into your Dungeondraft mods directory, enable the mod, and reopen your map. The resulting path should be `mods/AnimatedDoors/mod.ddmod`. Save your map normally to retain door assignments and map-specific settings.
 
@@ -20,7 +20,7 @@ With `_Lib`, open **Mod Versions** to see your installed Animated Doors
 version and the latest public GitHub release. When a newer release is
 available, the download button opens its release page in your browser.
 
-**Foundry compatibility:** the separate Foundry v13 importer update (1.1.1) supports current schema-10 exports and the level workflow in section 4. Multi-level imports require the Levels and Wall Height modules. This is a local integration build with automated tests; live canvas acceptance is still pending. Older installed importers do not gain this support automatically.
+**Using Foundry v13?** The [separate v13 importer](#import-into-foundry-v13) version 1.1.2 can preserve exported wall segments. Updating the Dungeondraft mod alone leaves your installed importer unchanged. Multi-level imports also require **Levels** and **Wall Height**.
 
 ## 1. Export functionality and options
 
@@ -47,6 +47,7 @@ Raster exports produce an image, not interactive doors. Universal VTT is the opt
 | **Include animated doors in map image** | ON bakes declared door artwork into the map image. OFF removes declared door artwork and its separate shadow sprites from that image so it can be supplied separately. Defaults to OFF. In raster exports, this decides whether the declared doors appear in the image. |
 | **Embed door assets in UVTT (Base64)** | With baking OFF, ON includes the required door-image files inside the `.dd2vtt` file. OFF writes asset references and hashes instead; the receiving application must obtain the matching images separately. Defaults to OFF. |
 | **Door asset format** | Chooses Original format, PNG or WebP for separate door images. Does not change the map background format. Disabled for baked UVTT and hidden for raster exports. |
+| **Optimize wall segments** | Universal VTT only. ON by default. Open **Options...** to control circles, ellipses, curved paths and polygons. See [examples and settings](#wall-segment-optimization). |
 | **Export levels** | Includes the selected levels in one UVTT file. Defaults to OFF. See section 4 for ordering, selection and Foundry v13 import. |
 
 The chosen save filename is a prefix: `Test_.dd2vtt` with levels `Ground` and
@@ -97,7 +98,75 @@ When a map image is included, editing overlays are hidden and the artwork is tem
 
 A combined UVTT destination is replaced only after all levels succeed. In separate-file mode, files already saved remain if a later level fails or is cancelled. Existing destinations are preserved when the batch overwrite prompt is cancelled.
 
-For large maps, PNG/JPG backgrounds above 16,384 pixels per side are checked using their original encoded dimensions instead of loading them into Godot. Native rendering and JSON assembly still require enough memory. WebP retains its codec limits. If you only need walls, lights and doors, turn **Include map image** OFF to avoid rendering the background.
+Animated Doors checks the selected crop or full map at the chosen grid PPI before you pick a filename. WebP allows up to 16,383 pixels per side, including WebP backgrounds in Universal VTT. For a 65-square side, reduce 256 PPI to 252 PPI or less. You can also crop the map or change the format. The non-Windows renderer limits images to 16,384 pixels per side.
+
+On Windows, PNG/JPG backgrounds above 16,384 pixels per side are checked using their original encoded dimensions instead of loading them into Godot. Native rendering and JSON assembly still require enough memory. If you only need walls, lights and doors, turn **Include map image** OFF to avoid rendering the background.
+
+### Wall segment optimization
+
+A VTT represents a curved wall as a series of straight segments. More segments follow the artwork more closely, but each one becomes another wall to manage. Animated Doors can reduce that number without changing your Dungeondraft map, door assignments or background image.
+
+#### Try it on one level
+
+1. Open **Export** and choose **Universal VTT**. The wall controls appear only for UVTT. In the [fallback dialog](#if-the-compact-export-controls-are-unavailable), choose an Animated Doors UVTT entry.
+2. Set **Grid PPI** to the resolution you plan to use. It determines how much detail the automatic circle and curve settings retain, even when **Include map image** is OFF.
+3. Leave **Optimize wall segments** (**Wandsegmente optimieren**) ON and click **Options...** (**Optionen...**). Start with the defaults in the tables below. Close the popup by clicking outside it.
+4. For a quick geometry check, turn **Include map image** OFF and export to a new file. Import it into a test scene and inspect the wall endpoints around tight bends, doorways and junctions. A missing-background warning is expected for this test.
+5. Turn **Include map image** back ON if you want the finished file to include the artwork. Use the same grid PPI and wall settings for the final export.
+
+The settings apply to every included level, whether you export a single file or separate files, with or without baked doors. You can [save your preferred defaults](#wall-segment-optimization-defaults) for future maps.
+
+#### Choose the result you want
+
+| Goal | What to change |
+| --- | --- |
+| Make a small round tower look smoother | Keep **Automatic** and raise **Minimum segments** from 12 to 24. This affects all recognized circles in the export. |
+| Give every circular room exactly 16 walls | Choose **Fixed count** and set **Fixed segments** to 16. The closing edge counts as one of the 16. |
+| Keep Dungeondraft's circle points but simplify winding paths | Choose **No circle optimization** and leave **Optimize ellipses and curves** ON. |
+| Follow a tight bend more closely | Reduce **Curve accuracy** from 1 to 0.5. Leave **Preferred minimum length** at 0. |
+| Reduce the wall count on a long winding path | Try **Curve accuracy** of 2. Inspect sharp bends before increasing it further. |
+| Only remove duplicates and redundant straight sections | Choose **No circle optimization** and turn off both **Optimize ellipses and curves** and **Derive polygons from map objects**. |
+| Keep every original point | Turn **Optimize wall segments** OFF. This disables **Options...** and keeps repeated points too. See [import settings](#keep-the-exported-walls-in-foundry) to prevent a second simplification. |
+
+#### Circles
+
+**Circle segments** applies to recognized circular paths with full smoothing. The exporter spaces the vertices evenly around the circle and closes the last edge at the starting point. Ellipses have their own [curve controls](#ellipses-and-curved-paths).
+
+| Control | Default | How it works |
+| --- | --- | --- |
+| **Circle segments** | Automatic | **Automatic** chooses a count based on radius and grid PPI. **Fixed count** uses the same count for every circle. **No circle optimization** keeps the original circle points, even when curve optimization is on. |
+| **Minimum segments / Maximum segments** | 12 / 64 | Automatic mode rounds the calculated count up to a multiple of four, then applies these limits. Both accept 12 to 256. The maximum cannot be lower than the minimum. |
+| **Circle accuracy (export px)** | 1 | Target gap between the circular arc and a straight wall, in export pixels. Range 0.1 to 32. Lower values give smoother results. If a large circle still looks angular, raise **Maximum segments** first. The cap takes priority over accuracy. |
+| **Fixed segments** | 16 | Choose 12 to 256 segments. Only available in **Fixed count** mode. Automatic limits and accuracy do not affect this count. |
+
+#### Ellipses and curved paths
+
+**Optimize ellipses and curves** is ON by default. It keeps more points on tight bends and removes more on gentle bends. It works on the points Dungeondraft supplies for smoothed, light-blocking paths, including open curves and closed ellipses. Turning it OFF leaves straight-line cleanup available. The [circle mode](#circles) always takes precedence for recognized circles.
+
+| Control | Default | How it works |
+| --- | --- | --- |
+| **Curve accuracy (export px)** | 1 | Maximum distance from an original sampled point to the replacement wall. Range 0.1 to 32. At 200 PPI, 1 pixel is 1/200 of a grid square. The bound applies to the samples Dungeondraft exports. |
+| **Preferred minimum length (px)** | 0 | Zero means no preference. A value up to 128 export pixels favors longer segments. Shorter segments can remain to preserve detail, endpoints, junctions and closure. |
+
+For example, one winding path had 129 segments after straight-line cleanup at 256 PPI. With curve optimization enabled, the same path used 59 segments at the default settings. A second export with **Curve accuracy** set to 0.5 and **Preferred minimum length** set to 3 used 89 segments. Your result depends on the shape and resolution.
+
+Closed curves retain at least 12 segments when enough distinct samples are available.
+
+#### Polygons and door openings
+
+**Derive polygons from map objects** is ON by default. For a closed polygon path with zero smoothing, Animated Doors checks the original editing points. It uses the corners of rectangles, pentagons and stars, including the inward corners of a star. Turn this option OFF to keep only straight-line cleanup for polygons.
+
+**Guide tolerance (map px)** controls how far a helper point may lie from its polygon edge. The default is **0.05** and the range is **0.001 to 2**. These are Dungeondraft map pixels, with 256 per square regardless of export PPI. Increase the value cautiously if a straight polygon edge still has extra segments. This setting has no effect on circle or curve accuracy.
+
+The exporter only rebuilds a shape when it can match the sight line to a light-blocking path. Shared points prevent circle and polygon reconstruction. Curve simplification preserves shared points, sharp reversals and open endpoints. Unmatched lines receive only duplicate and straight-line cleanup.
+
+**Leave a gap for doors drawn over paths.** The exporter keeps existing wall openings and never joins separate paths. Placing door artwork over a continuous path leaves a blocking wall beneath it.
+
+#### Keep the exported walls in Foundry
+
+In the separate **Foundry v13 importer 1.1.2**, leave **Respect pre-optimized geometry** (**Optimierte Geometrie übernehmen**) checked. This is the default. It skips Fidelity and wall offset for rebuilt shapes, simplified curves and lines reduced to a single segment. Other lines still use your import settings. Clear the checkbox to apply normal import processing to every line.
+
+If circles look angular or have several points clustered on one side after import, check whether your importer supports this option. For a comparison, set **Fidelity** to **6** and **wall offset** to **0**. These settings preserve even unmarked points and may increase the wall count on caves. To keep the original Dungeondraft geometry throughout, also turn **Optimize wall segments** OFF before export.
 
 ### If the compact export controls are unavailable
 
@@ -105,7 +174,7 @@ The fallback adds formats such as **Universal VTT (Animated Doors)**, its JPG/We
 
 The raster format names describe their default purpose; the baking switch determines whether declared door artwork is included. Formats added by other mods keep their own export handling.
 
-You can store preferred starting choices under **Global settings > Export defaults**, described in section 3.
+Save image and level options in [Export defaults](#export-defaults). Save geometry choices separately in [Wall segment optimization](#wall-segment-optimization-defaults).
 
 ## 2. Working with animated doors and the right-click menu
 
@@ -232,6 +301,14 @@ Save the map to retain its door assignments, door properties, declaration defaul
 
 This group stores the initial choices for **Include map image**, **Include animated doors in map image**, **Embed door assets in UVTT (Base64)**, **Export levels**, the UVTT background format, and the separate door-asset format. Their effects are described in section 1. You can adjust the choices in the export dialog for the export you are preparing.
 
+### Wall segment optimization defaults
+
+1. With `_Lib`, open the mod settings and select **Animated Doors**. Without `_Lib`, open the Animated Doors panel and choose **Global settings**.
+2. Expand **Wall segment optimization** (**Optimierung der Wandsegmente**). This is a separate group next to **Export defaults**.
+3. Choose your [wall settings](#wall-segment-optimization) and save or confirm the settings dialog. For example, set **Minimum segments** to 24 and **Curve accuracy** to 0.5 if you prefer smoother outlines on future maps.
+
+Changing options in the UVTT export popup leaves these saved defaults unchanged. Saving the map also leaves your global preferences unchanged.
+
 ### Panel defaults and automatic axes
 
 **Panel defaults** provides the same hinge, swing, type, state, double-door, extension and offset options described in section 2, plus automatic axis choices. Changing these global defaults updates the current map's declaration defaults and supplies starting values for new maps. It does not change existing declared doors.
@@ -276,10 +353,7 @@ Use **Write diagnostic report** in the panel when reporting an issue. It writes 
 
 ## 4. Level export and Foundry v13 import
 
-The separate v13 importer update supports combined and ordered separate level files.
-Install the local importer build described below before using this workflow; older
-importers may not understand current Animated Doors exports. Automated tests cover
-the data conversion; live Foundry rendering and token vision still need acceptance.
+Import all levels from one combined file or add individual files in floor order. Start with a test scene and check what a token can see on each floor. Automated tests cover the data conversion. Live rendering and token vision still need verification in Foundry.
 
 ### Select which levels to export
 
@@ -326,13 +400,7 @@ Each included level exports its own name, bounds, geometry, lighting and door da
 
 ### Import into Foundry v13
 
-The local importer source is in
-`integrations/FVTT-UVTT-Animated-Doors-importer-v13-main` in the project repository.
-Build its separate ZIP with `python tools/package_foundry_v13_importer.py`, then
-extract `dist/dd-import-ad-v13-1.1.1.zip` into a test Foundry User Data `modules`
-folder. Enable the importer, **Levels** and **Wall Height**. This integration
-uses the v13.351 / Levels 6.1.0 / Wall Height 7.0.8 fields. It is not included in
-the Dungeondraft mod ZIP and has not been installed into an existing world.
+The **Animated Doors Universal VTT Importer for Foundry v13** is a separate module. If you have the 1.1.2 ZIP, extract it into the `modules` directory of your test Foundry User Data folder. Check that the manifest is at `modules/dd-import-ad-v13/module.json`. Restart Foundry and enable the module in your world. For multiple floors, also enable **Levels** and **Wall Height**.
 
 1. For separate interactive doors, turn baking OFF and **Embed door assets in
    UVTT (Base64)** ON before exporting. The initial door-embedding default is OFF,
@@ -341,7 +409,8 @@ the Dungeondraft mod ZIP and has not been installed into an existing world.
    writable upload path and **Levels (bottom to top)** as Import Layout.
 3. Select one combined UVTT, or enable **Allow multiple files** and use **Add another
    file** to choose each separate floor in order: bottom first, highest last.
-4. Submit the form. Each submission creates one new scene. Select floors using
+4. Leave [Respect pre-optimized geometry](#keep-the-exported-walls-in-foundry) checked to keep the wall detail chosen at export.
+5. Submit the form. Each submission creates one new scene. Select floors using
    the Levels UI and test with a token at the corresponding elevation.
 
 Combined UVTT uses the root map followed by numbered Levels entries. Exported
@@ -373,4 +442,3 @@ embedding for a first import. Sheared doors and older custom Animated Doors sche
 with an error; re-export old files. Uploads can remain if a later step fails.
 
 The importer README contains full controls, installation and validation details.
-Technical export contracts and test reports remain separate from this user guide.

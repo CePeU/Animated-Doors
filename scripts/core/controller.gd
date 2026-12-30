@@ -276,6 +276,9 @@ func _build_settings(builder):
 			choices.append({"label": ("Original format" if value == "original" else value.to_upper()), "meta": value})
 		builder.option_button(entry[0], 0, choices)
 	builder.exit()
+	builder.add_node(group.new("Wall segment optimization")).enter()
+	preload("../ui/wall_options.gd").build_preferences(builder)
+	builder.exit()
 	builder.add_node(group.new("Panel defaults")).enter()
 	builder.option_button("hinge_endpoint", 0, [{"label": "Hinge A", "meta": "begin"}, {"label": "Hinge B", "meta": "end"}])
 	builder.option_button("swing_direction", 0, [{"label": "Swing right", "meta": "right"}, {"label": "Swing left", "meta": "left"}])
@@ -420,6 +423,7 @@ func _install_export_controls():
 	native_button.connect("pressed", self, "_export_dialog_opened")
 	export_controls = ExportControls.new()
 	export_controls.install(format_options, EXPORTS.keys())
+	export_controls.walls.bind(application_preferences)
 	native_export_defaults = preload("../ui/export_defaults.gd").new(win)
 	win.connect("about_to_show", native_export_defaults, "apply")
 	_export_preferences_changed(null)
@@ -583,7 +587,7 @@ func _choose_file():
 	requested_format = _selected_format()
 	if requested_format.empty():
 		return
-	var options = adapter.export_options(export_controls.spec().get("levels", false))
+	var options = adapter.export_options(export_controls.spec())
 	if not options.ok:
 		_message(options.message)
 		return
@@ -616,7 +620,7 @@ func _file_selected(path):
 	if not formats.has(requested_format) or not is_instance_valid(formats[requested_format]):
 		_message("The animated export format has not initialized. Reload this map and try again.")
 		return
-	var options = adapter.export_options(spec.get("levels", false))
+	var options = adapter.export_options(spec)
 	if not options.ok:
 		_finish_error(options.message)
 		return
@@ -647,6 +651,7 @@ func _file_selected(path):
 		_finish_error(level_metadata.message)
 		return
 	busy_dialog.popup_centered()
+	options.value["wall_settings"] = spec.get("wall_settings", {})
 	options.value["raster_only"] = spec.raster
 	options.value["bake"] = spec.get("bake", false)
 	options.value["asset_format"] = spec.get("asset_format", "original")

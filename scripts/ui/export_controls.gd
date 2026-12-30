@@ -6,6 +6,7 @@ var formats = OptionButton.new()
 var bake = CheckButton.new()
 var embed = CheckButton.new()
 var include_image = CheckButton.new()
+var walls = preload("wall_options.gd").new()
 var levels = CheckButton.new()
 var multi_file = CheckButton.new()
 var background = OptionButton.new()
@@ -61,6 +62,7 @@ func _init():
 	add_child(asset_row)
 	levels.text = "Export levels"
 	add_child(levels)
+	add_child(walls)
 	formats.connect("item_selected", self, "_selected")
 	bake.connect("toggled", self, "_changed")
 	embed.connect("toggled", self, "_changed")
@@ -205,6 +207,7 @@ func _sync_visibility():
 	bake.visible = supported
 	include_image.visible = uvtt
 	levels.visible = uvtt
+	walls.visible = uvtt
 	multi_file.visible = supported
 	embed.visible = uvtt
 	var baked = bake.pressed and (not uvtt or include_image.pressed)
@@ -229,4 +232,4 @@ func spec():
 	var uvtt = source.selected == 3 if active else not legacy_spec.raster
 	var image_format = ["png", "jpg", "webp"][background.selected] if uvtt else (["png", "jpg", "webp"][source.selected] if active else legacy_spec.image)
 	var baked = bake.pressed and (not uvtt or include_image.pressed)
-	return {"key": image_format if uvtt else "raster_" + image_format, "image": image_format, "extension": "dd2vtt" if uvtt else image_format, "raster": not uvtt, "embed": embed.pressed and not baked, "bake": baked, "include_image": include_image.pressed or not uvtt, "levels": multi_file.pressed or (uvtt and levels.pressed), "multi_file": multi_file.pressed, "integrated": true, "asset_format": selected_asset_format()}
+	return {"wall_settings": walls.settings() if uvtt else {}, "key": image_format if uvtt else "raster_" + image_format, "image": image_format, "extension": "dd2vtt" if uvtt else image_format, "raster": not uvtt, "embed": embed.pressed and not baked, "bake": baked, "include_image": include_image.pressed or not uvtt, "levels": multi_file.pressed or (uvtt and levels.pressed), "multi_file": multi_file.pressed, "integrated": true, "asset_format": selected_asset_format()}

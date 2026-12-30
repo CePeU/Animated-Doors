@@ -1,6 +1,7 @@
 extends Reference
 
 const Geometry = preload("door_geometry.gd")
+const Curves = preload("curve_geometry.gd")
 const Encoder = preload("asset_encoder.gd")
 var host
 var api
@@ -357,7 +358,17 @@ func restore_levels():
 		saved_source_index = -1
 	export_level = null
 
-func export_options(all_levels = false):
+static func image_size_error(spec, size, windows):
+	if not spec.get("include_image", true):
+		return ""
+	if spec.image == "webp" and max(size.x, size.y) > 16383:
+		return "WebP supports up to 16383 pixels per side. Lower the grid PPI, crop the map or choose another format."
+	if not windows and max(size.x, size.y) > 16384:
+		return "The renderer supports up to 16384 pixels per side. Lower the grid PPI or crop the map."
+	return ""
+
+func export_options(spec):
+	var all_levels = spec.get("levels", false)
 	var ppi = int(export_window.find_node("GridPPISpinBox", true, false).value)
 	var quality = export_window.find_node("ImageQualitySlider", true, false)
 	var overlay = export_window.find_node("OverlayLevelOptions", true, false)
@@ -372,13 +383,206 @@ func export_options(all_levels = false):
 		return Geometry.failure("PPI", "Choose an export resolution between 1 and 300 pixels per grid.")
 	if property(export_window, "fillTo1080p", false):
 		return Geometry.failure("FIXED_RESOLUTION", "Use a pixels-per-grid preset rather than a fixed 1080p output.")
+	var size = Geometry.vector(export_resolution(ppi).map_size) * ppi
+	var issue = image_size_error(spec, size, OS.get_name() == "Windows")
+	if not issue.empty():
+		return Geometry.failure("IMAGE_SIZE", issue)
 	return Geometry.success({"ppi": ppi, "quality": int(quality.value) if quality != null else 90, "level_id": str(property(source, "ID", 0))})
+
+# ExportForVTT samples even straight paths. Keep shared vertices so that
+# junctions remain editable after import. Never join separate polylines.
+static func simplify_sight_lines(lines, paths = {}, settings = {}, ppi = 256):
+	var optimized = []
+	if not settings.get("enabled", true) or not lines is Array:
+		return optimized
+	var seen = {}
+	var shared = {}
+	for line in lines:
+		if not line is Array:
+			continue
+		var previous = null
+		for point in line:
+			if not Geometry.point(point):
+				return optimized
+			var key = Geometry.vector(point)
+			if key == previous:
+				continue
+			if seen.has(key):
+				shared[key] = true
+			seen[key] = true
+			previous = key
+	var written = 0
+	for line in lines:
+		if not line is Array or line.size() < 2:
+			lines[written] = line
+			written += 1
+			continue
+		var first = Geometry.vector(line[0])
+		if paths.has(first):
+			var shape = _match_path(line, paths[first], shared, settings, ppi)
+			if not shape.empty():
+				lines[written] = shape
+				if shape != line:
+					optimized.append(written)
+				written += 1
+				continue
+		var result = []
+		for point in line:
+			if not result.empty() and result.back().x == point.x and result.back().y == point.y:
+				continue
+			if result.size() >= 2:
+				var a = result[-2]
+				var b = result.back()
+				var dx = b.x - a.x
+				var dy = b.y - a.y
+				var ex = point.x - b.x
+				var ey = point.y - b.y
+				if dx * ey == dy * ex and dx * ex + dy * ey > 0 and not shared.has(Geometry.vector(b)):
+					result.pop_back()
+			result.append(point)
+		if result.size() >= 2:
+			lines[written] = result
+			# Partial cleanup on winding lines must not disable cave processing.
+			if result.size() == 2 and result.size() < line.size():
+				optimized.append(written)
+			written += 1
+	lines.resize(written)
+	return optimized
+
+# UVTT mixes walls and paths. Index only light-blocking paths and
+# verify the entire native sample sequence before replacing any geometry.
+func _sight_paths(include_open):
+	var paths = {}
+	var parent = property(current_level(), "Pathways")
+	if is_instance_valid(parent):
+		for path in parent.get_children():
+			if not path is Node2D or not property(path, "BlockLight", false):
+				continue
+			if not include_open and not property(path, "Loop", false):
+				continue
+			var samples = property(path, "LOS")
+			if samples == null or samples.size() < 4:
+				continue
+			var first = path.to_global(samples[0]) / 256.0
+			if not paths.has(first):
+				paths[first] = []
+			paths[first].append([path, samples])
+	return paths
+
+static func _match_path(line, candidates, shared, settings, ppi):
+	for entry in candidates:
+		var path = entry[0]
+		var samples = entry[1]
+		if samples.size() != line.size():
+			continue
+		var matched = true
+		var junction = false
+		for i in range(line.size()):
+			var point = Geometry.vector(line[i])
+			junction = junction or shared.has(point)
+			if point.distance_to(path.to_global(samples[i]) / 256.0) > 0.00001:
+				matched = false
+				break
+		if not matched:
+			continue
+		var closed = property(path, "Loop", false)
+		var smoothing = property(path, "Smoothness", 0)
+		if closed:
+			var edits = property(path, "GlobalEditPoints")
+			if edits == null:
+				return []
+			if smoothing == 0 and not junction and settings.get("derive_polygons", true):
+				return _polygon_loop(edits, settings.get("polygon_error", 0.05))
+			if smoothing == 1 and _regular_circle(edits):
+				if junction or settings.get("circle_mode") == "off":
+					return line
+				return _circle_loop(edits, settings, ppi)
+		if smoothing > 0 and settings.get("optimize_curves", true):
+			return Curves.simplify(line, closed, shared, settings, ppi)
+	return []
+
+# The shape tool places two collinear guides between consecutive corners.
+static func _polygon_loop(edits, tolerance = 0.05):
+	if edits.size() < 9 or edits.size() % 3 != 0:
+		return []
+	var corners = []
+	for i in range(0, edits.size(), 3):
+		var a = edits[i]
+		var b = edits[(i + 3) % edits.size()]
+		var edge = b - a
+		if edge.length() <= 0.1:
+			return []
+		var direction = edge.normalized()
+		var start = edits[i + 1] - a
+		var end = b - edits[i + 2]
+		if abs(direction.cross(start)) > tolerance or abs(direction.cross(end)) > tolerance:
+			return []
+		if direction.dot(start) <= 0 or direction.dot(end) <= 0 or direction.dot(start + end) >= edge.length():
+			return []
+		corners.append(Geometry.json_point(a / 256.0))
+	corners.append(corners[0])
+	return corners
+
+static func _center(edits):
+	var center = Vector2.ZERO
+	for point in edits:
+		center += point
+	return center / edits.size()
+
+static func _regular_circle(edits):
+	if edits.size() < 12:
+		return false
+	var center = _center(edits)
+	var radius = edits[0] - center
+	if radius.length() < 1:
+		return false
+	var angle = TAU / edits.size() * sign(radius.cross(edits[1] - center))
+	if angle == 0:
+		return false
+	for i in range(edits.size()):
+		if (center + radius.rotated(i * angle)).distance_to(edits[i]) > 0.1:
+			return false
+	return true
+
+# Bound the sagitta in output pixels. The explicit segment cap takes
+# precedence over accuracy. Equal angles avoid short edges at the seam.
+static func _circle_loop(edits, settings, ppi):
+	var center = _center(edits)
+	var radius = edits[0] - center
+	var count = int(settings.get("circle_count", 16))
+	if settings.get("circle_mode", "auto") != "fixed":
+		var pixels = radius.length() * ppi / 256.0
+		var error = settings.get("circle_error", 1.0)
+		var angle = acos(clamp(1.0 - error / pixels, -1.0, 1.0))
+		var minimum = max(12, int(settings.get("circle_min", 12)))
+		var maximum = max(minimum, int(settings.get("circle_max", 64)))
+		count = int(clamp(4 * ceil(PI / (4 * angle)), minimum, maximum))
+	count = int(clamp(count, 12, 256))
+	var step = TAU / count * sign(radius.cross(edits[1] - center))
+	var result = []
+	for i in range(count):
+		result.append(Geometry.json_point((center + radius.rotated(step * i)) / 256.0))
+	result.append(result[0])
+	return result
+
+func optimize_geometry(native, settings, ppi):
+	if not settings.get("enabled", true):
+		return
+	var curves = settings.get("optimize_curves", true)
+	var paths = {}
+	if curves or settings.get("derive_polygons", true) or settings.get("circle_mode", "auto") != "off":
+		paths = _sight_paths(curves)
+	var indices = simplify_sight_lines(native.get("line_of_sight", []), paths, settings, ppi)
+	if not indices.empty():
+		native["geometry_optimization"] = {"enabled": true, "version": 1, "optimized_lines": indices}
 
 func collect(map_settings, door_accessor, options):
 	if map_settings.read_only:
 		return Geometry.failure("MAP_SETTINGS", map_settings.issue)
 	var raster_only = options.get("raster_only", false)
 	var native = {} if raster_only else host.Exporter.ExportForVTT(options.ppi, null).duplicate(true)
+	if not raster_only:
+		optimize_geometry(native, options.get("wall_settings", {}), options.ppi)
 	if not raster_only and host.has("WorldUI"):
 		# ExportResolution reads cached render fields, which can belong to an
 		# earlier crop. Geometry export itself needs no rendered map image.

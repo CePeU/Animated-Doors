@@ -12,6 +12,41 @@ history. Entries describe the behavior of their release; later changes supersede
 older options and data formats. Separate Foundry integration work is identified
 explicitly and is not automatically installed with this mod.
 
+## [1.0.10] / 2026-12-30
+
+### Added
+
+- Simplify [ellipses and smoothed paths](index.md#ellipses-and-curved-paths) in Universal VTT exports. Curve accuracy and preferred minimum segment length are available in the export popup and global settings.
+- Mark simplified curves for compatible importers while preserving open endpoints, shared vertices and loop closure.
+
+## [1.0.9] / 2026-12-30
+
+### Added
+
+- Configure [wall segment optimization](index.md#wall-segment-optimization) in Universal VTT exports and save defaults with or without _Lib. Turn it off to keep native sight lines.
+- Choose automatic, fixed or unmodified circles. Control polygon reconstruction independently with a guide tolerance.
+- Mark optimized lines per level for compatible importers, including the separate Foundry v13 importer 1.1.2.
+
+### Changed
+
+- Recognized circles now use equally spaced vertices and at least 12 segments. Automatic accuracy is measured in export pixels.
+
+## [1.0.8] / 2026-12-30
+
+### Changed
+
+- Universal VTT exports use the original corners of recognized closed polygon paths, including stars and rectangles. Regular circle paths use fewer segments and close at the starting point.
+
+## [1.0.7] / 2026-12-30
+
+### Fixed
+
+- Animated Doors checks image dimensions before opening the file picker and again before rendering. Oversized WebP exports could previously hang in the native renderer.
+
+### Changed
+
+- Universal VTT exports remove duplicate and redundant straight-line points from wall and path sight lines. This reduces the number of wall segments created on import.
+
 ## [1.0.6] / 2026-12-13
 
 ### Changed
