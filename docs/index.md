@@ -1,5 +1,6 @@
 ---
 title: Animated Doors
+date created: 2026-12-24, 20:35:31
 ---
 
 # Animated Doors: User Guide
